@@ -1,0 +1,60 @@
+name: JNSM revision baseline evidence
+
+on:
+  push:
+    branches:
+      - research/jnsm-major-revision
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - snapshot: manuscript
+            ref: edca843814da7567875c5248f0c67c8101f300d8
+          - snapshot: revision
+            ref: ${{ github.sha }}
+    env:
+      PYTHONPATH: .
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Record environment and source
+        run: |
+          mkdir -p jnsm-baseline
+          git rev-parse HEAD > jnsm-baseline/commit.txt
+          python --version > jnsm-baseline/python.txt 2>&1
+          uname -a > jnsm-baseline/platform.txt
+          sha256sum permissioned_consensus.py replay_security.py sync_protocol.py adversarial_validation.py > jnsm-baseline/source-sha256.txt
+      - name: Focused regression tests
+        env:
+          SMARTCAR_V2X_SHARED_SECRET: release-validation-only-randomized-by-tests-not-runtime
+        run: |
+          set -o pipefail
+          python -m unittest -v tests.test_permissioned_consensus tests.test_identity_security tests.test_sync_protocol_security tests.test_replay_flood_security tests.test_adversarial_validation 2>&1 | tee jnsm-baseline/regression.log
+      - name: Reproduce manuscript default configuration
+        if: ${{ !cancelled() }}
+        run: |
+          python adversarial_validation.py --seed 168939047 --iterations 192 --max-duration-sec 20 --output jnsm-baseline/manuscript-default.json
+      - name: Reproduce release workflow configuration
+        if: ${{ !cancelled() }}
+        run: |
+          python adversarial_validation.py --seed 168938023 --iterations 256 --max-duration-sec 20 --output jnsm-baseline/release-config.json
+      - name: Preserve evidence even when a check fails
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jnsm-baseline-${{ matrix.snapshot }}
+          path: jnsm-baseline/
+          if-no-files-found: error
