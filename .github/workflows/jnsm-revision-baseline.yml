@@ -64,6 +64,14 @@ jobs:
           set -o pipefail
           python -m unittest -v tests.test_jnsm_authorized_validators 2>&1 | tee jnsm-baseline/authorized-validator-tests.log
           python experiments/jnsm/authorized_validators.py --output jnsm-baseline/authorized-validators.csv --summary jnsm-baseline/authorized-validators.json
+      - name: Concurrent voting and atomic finalization
+        if: ${{ matrix.snapshot == 'revision' && !cancelled() }}
+        env:
+          SMARTCAR_V2X_SHARED_SECRET: release-validation-only-randomized-by-tests-not-runtime
+        run: |
+          set -o pipefail
+          python -m unittest -v tests.test_jnsm_concurrency 2>&1 | tee jnsm-baseline/concurrency-tests.log
+          python experiments/jnsm/concurrent_voting.py --output jnsm-baseline/concurrent-voting.csv --summary jnsm-baseline/concurrent-voting.json
       - name: Reproduce manuscript default configuration
         if: ${{ !cancelled() }}
         run: |
