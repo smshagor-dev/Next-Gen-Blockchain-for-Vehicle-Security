@@ -80,6 +80,14 @@ jobs:
           set -o pipefail
           python -m unittest -v tests.test_jnsm_durable_quorum 2>&1 | tee jnsm-baseline/durable-quorum-tests.log
           python experiments/jnsm/crash_recovery.py --output jnsm-baseline/crash-recovery.csv --summary jnsm-baseline/crash-recovery.json
+      - name: Authenticated TCP loopback and network fault experiments
+        if: ${{ matrix.snapshot == 'revision' && !cancelled() }}
+        env:
+          SMARTCAR_SYNC_QUORUM_STATE_DB: ""
+        run: |
+          set -o pipefail
+          python -m unittest -v tests.test_jnsm_network_coordination 2>&1 | tee jnsm-baseline/network-tests.log
+          python experiments/jnsm/network_coordination.py --output jnsm-baseline/network-trials.csv --events jnsm-baseline/network-events.csv --summary jnsm-baseline/network-summary.json
       - name: Reproduce manuscript default configuration
         if: ${{ !cancelled() }}
         run: |
