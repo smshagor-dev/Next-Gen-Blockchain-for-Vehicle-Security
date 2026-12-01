@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import math
 import re
 import threading
 from dataclasses import dataclass, field
@@ -68,6 +67,8 @@ def sign_vote(
     proposal_timestamp: str,
     validator_key: str,
 ) -> str:
+    if type(vote) is not bool:
+        raise ValueError("vote must be a Boolean")
     key = str(validator_key or "")
     if len(key) < 32:
         raise ValueError("validator signing key must contain at least 32 characters")
@@ -170,16 +171,14 @@ class PermissionedConsensusEngine:
 
     @property
     def validator_count(self) -> int:
-        return len(self.validator_ids)
+        with self._lock:
+            return len(self.validator_ids)
 
     @property
     def quorum_threshold(self) -> int:
-        return max(
-            1,
-            math.ceil(
-                self.validator_count * self.quorum_numerator / self.quorum_denominator
-            ),
-        )
+        with self._lock:
+            return max(1, (self.validator_count * self.quorum_numerator
+                           + self.quorum_denominator - 1) // self.quorum_denominator)
 
     def _validate_proposal_fields(
         self,
@@ -216,26 +215,28 @@ class PermissionedConsensusEngine:
         vote_signature: str,
         reason: str = "",
     ) -> Dict[str, object]:
-        voter_id = str(voter_id or "").strip()
-        if voter_id not in self.validator_ids:
-            raise ConsensusError("VALIDATOR_NOT_AUTHORIZED")
-        proposal_id, proposal_hash, _ = self._validate_proposal_fields(
-            proposal_id, proposal_hash, epoch, proposal_timestamp
-        )
-        validator_key = self.validator_keys.get(voter_id, "")
-        if not verify_vote_signature(
-            proposal_id,
-            proposal_hash,
-            voter_id,
-            bool(vote),
-            self.epoch,
-            proposal_timestamp,
-            vote_signature,
-            validator_key,
-        ):
-            raise ConsensusError("INVALID_VOTE_SIGNATURE")
-
         with self._lock:
+            voter_id = str(voter_id or "").strip()
+            if voter_id not in self.validator_ids:
+                raise ConsensusError("VALIDATOR_NOT_AUTHORIZED")
+            proposal_id, proposal_hash, _ = self._validate_proposal_fields(
+                proposal_id, proposal_hash, epoch, proposal_timestamp
+            )
+            if type(vote) is not bool:
+                raise ConsensusError("INVALID_VOTE_VALUE")
+            validator_key = self.validator_keys.get(voter_id, "")
+            if not verify_vote_signature(
+                proposal_id,
+                proposal_hash,
+                voter_id,
+                bool(vote),
+                self.epoch,
+                proposal_timestamp,
+                vote_signature,
+                validator_key,
+            ):
+                raise ConsensusError("INVALID_VOTE_SIGNATURE")
+
             state = self.proposals.get(proposal_id)
             if state is None:
                 if len(self.proposals) >= self.max_proposals:
@@ -300,9 +301,9 @@ class PermissionedConsensusEngine:
         proposal_id = str(proposal_id or "").strip()
         if not PROPOSAL_ID_RE.fullmatch(proposal_id):
             raise ConsensusError("INVALID_PROPOSAL_ID")
-        if epoch is not None and int(epoch) != self.epoch:
-            raise ConsensusError("CONSENSUS_EPOCH_MISMATCH")
         with self._lock:
+            if epoch is not None and int(epoch) != self.epoch:
+                raise ConsensusError("CONSENSUS_EPOCH_MISMATCH")
             state = self.proposals.get(proposal_id)
             if state is None:
                 return {
@@ -339,21 +340,21 @@ class PermissionedConsensusEngine:
         with self._lock:
             pending = sum(1 for state in self.proposals.values() if state.status == "PENDING")
             finalized = len(self.proposals) - pending
-        return {
-            "policy": "OMNIGUARD_PERMISSIONED_CONSENSUS_V2_6",
-            "consensus_model": "permissioned_quorum",
-            "epoch": self.epoch,
-            "validator_count": self.validator_count,
-            "validator_ids": sorted(self.validator_ids),
-            "quorum_numerator": self.quorum_numerator,
-            "quorum_denominator": self.quorum_denominator,
-            "quorum_threshold": self.quorum_threshold,
-            "proposal_ttl_sec": self.proposal_ttl_sec,
-            "pending_proposals": pending,
-            "finalized_proposals": finalized,
-            "validator_membership_enforced": True,
-            "vote_signature_required": True,
-            "duplicate_vote_rejected": True,
-            "quorum_basis": "configured_validator_set",
-            "secret_values_exposed": False,
-        }
+            return {
+                "policy": "OMNIGUARD_PERMISSIONED_CONSENSUS_V2_6",
+                "consensus_model": "permissioned_quorum",
+                "epoch": self.epoch,
+                "validator_count": self.validator_count,
+                "validator_ids": sorted(self.validator_ids),
+                "quorum_numerator": self.quorum_numerator,
+                "quorum_denominator": self.quorum_denominator,
+                "quorum_threshold": self.quorum_threshold,
+                "proposal_ttl_sec": self.proposal_ttl_sec,
+                "pending_proposals": pending,
+                "finalized_proposals": finalized,
+                "validator_membership_enforced": True,
+                "vote_signature_required": True,
+                "duplicate_vote_rejected": True,
+                "quorum_basis": "configured_validator_set",
+                "secret_values_exposed": False,
+            }

@@ -1,0 +1,30 @@
+name: JNSM phase 10 source package
+on:
+  push:
+    branches:
+      - research/jnsm-major-revision
+    paths:
+      - '.github/workflows/jnsm-phase10-package.yml'
+      - 'docs/research/jnsm-*.md'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Export pinned source and submission drafts
+        run: |
+          mkdir -p phase10
+          cp docs/research/jnsm-revised-manuscript.md docs/research/jnsm-reviewer-response.md docs/research/jnsm-cover-letter.md docs/research/jnsm-author-review-checklist.md phase10/
+          git archive --format=zip --output=phase10/evaluated-source.zip c94ecd35d2df8fc9edd831138004b613e7988734
+          printf '%s\n' c94ecd35d2df8fc9edd831138004b613e7988734 > phase10/evaluated-commit.txt
+          sha256sum phase10/* > phase10/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jnsm-phase10-source-package
+          path: phase10/
+          if-no-files-found: error

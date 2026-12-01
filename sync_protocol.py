@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import os
+import threading
 from typing import Dict, List, Optional
 
 from permissioned_consensus import ConsensusError, PermissionedConsensusEngine, sign_vote
 from replay_security import BoundedReplayCache
+from durable_quorum import DurableQuorumEngine
 from runtime_security_monitor import RuntimeSecurityMonitor, get_runtime_security_monitor
 from sync_protocol_legacy import *
 from sync_protocol_legacy import (
@@ -46,6 +48,7 @@ class SyncServer(_LegacySyncServer):
         vehicle_key_registry: Optional[Dict[str, str]] = None,
         validator_ids: Optional[List[str]] = None,
         runtime_monitor: Optional[RuntimeSecurityMonitor] = None,
+        quorum_state_path: Optional[str] = None,
     ):
         self._runtime_security_monitor = runtime_monitor or get_runtime_security_monitor()
         super().__init__(
@@ -69,7 +72,11 @@ class SyncServer(_LegacySyncServer):
         self._handshake_replay_cache = BoundedReplayCache(
             max_entries=self.handshake_replay_cache_max_entries
         )
+        self._coordination_lock = threading.RLock()
         self._permissioned_consensus = None
+        self.quorum_state_path = quorum_state_path or os.getenv("SMARTCAR_SYNC_QUORUM_STATE_DB")
+        if self.quorum_state_path:
+            self._consensus_engine()
 
     def _record_runtime_security(self, reason: str, subject: str = ""):
         return self._runtime_security_monitor.observe(
@@ -100,20 +107,45 @@ class SyncServer(_LegacySyncServer):
         raise RuntimeError("IDENTITY_ADMISSION_REGISTRY_REQUIRED")
 
     def _consensus_engine(self) -> PermissionedConsensusEngine:
-        if self._permissioned_consensus is not None:
-            return self._permissioned_consensus
-        if not self.validator_ids:
-            raise ConsensusError("VALIDATOR_SET_EMPTY")
-        self._permissioned_consensus = PermissionedConsensusEngine(
-            self.authority_registry,
-            validator_ids=sorted(self.validator_ids),
-            epoch=self.consensus_epoch,
-            quorum_numerator=self.consensus_quorum_numerator,
-            quorum_denominator=self.consensus_quorum_denominator,
-            proposal_ttl_sec=self.consensus_proposal_ttl_sec,
-            max_proposals=self.consensus_max_proposals,
-        )
-        return self._permissioned_consensus
+        with self._coordination_lock:
+            if self._permissioned_consensus is not None:
+                return self._permissioned_consensus
+            if not self.validator_ids:
+                raise ConsensusError("VALIDATOR_SET_EMPTY")
+            factory = PermissionedConsensusEngine
+            args = (self.authority_registry,)
+            extra = {}
+            if self.quorum_state_path:
+                factory = DurableQuorumEngine
+                args = (self.quorum_state_path, self.authority_registry)
+                extra = dict(handshake_window=self.replay_window_sec,
+                             handshake_capacity=self.handshake_replay_cache_max_entries)
+            engine = factory(
+                *args,
+                validator_ids=sorted(self.validator_ids),
+                epoch=self.consensus_epoch,
+                quorum_numerator=self.consensus_quorum_numerator,
+                quorum_denominator=self.consensus_quorum_denominator,
+                proposal_ttl_sec=self.consensus_proposal_ttl_sec,
+                max_proposals=self.consensus_max_proposals,
+                **extra,
+            )
+            if isinstance(engine, DurableQuorumEngine):
+                with self._lock:
+                    self.vote_registry = engine.vote_snapshot()
+            self._permissioned_consensus = engine
+            return engine
+
+    def _verify_handshake(self, msg):
+        vehicle = super()._verify_handshake(msg)
+        if vehicle and self.quorum_state_path:
+            try:
+                if not self._consensus_engine().claim_handshake(
+                        str(msg.get("nonce", "")), str(msg.get("timestamp", ""))):
+                    return None
+            except ConsensusError:
+                return None
+        return vehicle
 
     def rotate_consensus_epoch(
         self,
@@ -121,28 +153,30 @@ class SyncServer(_LegacySyncServer):
         authority_registry: Dict[str, str],
         validator_ids: Optional[List[str]] = None,
     ) -> Dict[str, object]:
-        selected = set(validator_ids or authority_registry.keys())
-        engine = self._consensus_engine()
-        metadata = engine.rotate_epoch(new_epoch, authority_registry, selected)
-        with self._lock:
-            self.authority_registry = dict(authority_registry)
-            self.authority_order = sorted(self.authority_registry)
-            self.validator_ids = set(selected)
-            self.consensus_epoch = int(new_epoch)
-            self.vote_registry.clear()
-        return metadata
+        with self._coordination_lock:
+            selected = set(validator_ids or authority_registry.keys())
+            engine = self._consensus_engine()
+            metadata = engine.rotate_epoch(new_epoch, authority_registry, selected)
+            with self._lock:
+                self.authority_registry = dict(authority_registry)
+                self.authority_order = sorted(self.authority_registry)
+                self.validator_ids = set(selected)
+                self.consensus_epoch = int(new_epoch)
+                self.vote_registry.clear()
+            return metadata
 
     def consensus_metadata(self) -> Dict[str, object]:
-        try:
-            return self._consensus_engine().metadata()
-        except ConsensusError as exc:
-            return {
-                "policy": "OMNIGUARD_PERMISSIONED_CONSENSUS_V2_6",
-                "consensus_model": "permissioned_quorum",
-                "configured": False,
-                "reason": exc.reason,
-                "secret_values_exposed": False,
-            }
+        with self._coordination_lock:
+            try:
+                return self._consensus_engine().metadata()
+            except ConsensusError as exc:
+                return {
+                    "policy": "OMNIGUARD_PERMISSIONED_CONSENSUS_V2_6",
+                    "consensus_model": "permissioned_quorum",
+                    "configured": False,
+                    "reason": exc.reason,
+                    "secret_values_exposed": False,
+                }
 
     def replay_security_metadata(self) -> Dict[str, object]:
         with self._lock:
@@ -183,55 +217,56 @@ class SyncServer(_LegacySyncServer):
                 self._record_runtime_security("HANDSHAKE_REJECTED", vehicle_id)
             return response
 
-        if not session_key or not self._bound_vehicle(client_id):
-            self._record_runtime_security("UNAUTHENTICATED_VOTE_CHANNEL")
-            return None
-        bound_vehicle = self._bound_vehicle(client_id)
+        with self._coordination_lock:
+            if not session_key or not self._bound_vehicle(client_id):
+                self._record_runtime_security("UNAUTHENTICATED_VOTE_CHANNEL")
+                return None
+            bound_vehicle = self._bound_vehicle(client_id)
 
-        if mtype == MessageType.VOTE_SUBMIT:
-            if not self._payload_matches_session(client_id, payload):
-                return self._error("VEHICLE_IDENTITY_MISMATCH", session_key)
-            claimed_voter = str(payload.get("voter_id", "")).strip()
-            if claimed_voter and claimed_voter != bound_vehicle:
-                return self._error("VOTER_IDENTITY_MISMATCH", session_key)
-            if not self.validator_ids or bound_vehicle not in self.validator_ids:
-                return self._error("VALIDATOR_NOT_AUTHORIZED", session_key)
+            if mtype == MessageType.VOTE_SUBMIT:
+                if not self._payload_matches_session(client_id, payload):
+                    return self._error("VEHICLE_IDENTITY_MISMATCH", session_key)
+                claimed_voter = str(payload.get("voter_id", "")).strip()
+                if claimed_voter and claimed_voter != bound_vehicle:
+                    return self._error("VOTER_IDENTITY_MISMATCH", session_key)
+                if not self.validator_ids or bound_vehicle not in self.validator_ids:
+                    return self._error("VALIDATOR_NOT_AUTHORIZED", session_key)
+                try:
+                    tally = self._consensus_engine().submit_vote(
+                        proposal_id=str(payload.get("proposal_id", "")),
+                        proposal_hash=str(payload.get("proposal_hash", "")),
+                        voter_id=bound_vehicle,
+                        vote=payload.get("vote"),
+                        epoch=int(payload.get("epoch", 0)),
+                        proposal_timestamp=str(payload.get("proposal_timestamp", "")),
+                        vote_signature=str(payload.get("vote_signature", "")),
+                        reason=str(payload.get("reason", "")),
+                    )
+                except (ConsensusError, TypeError, ValueError) as exc:
+                    reason = exc.reason if isinstance(exc, ConsensusError) else "INVALID_VOTE_PAYLOAD"
+                    return self._error(reason, session_key)
+
+                # Compatibility mirror: only verified, immutable votes are exposed.
+                with self._lock:
+                    self.vote_registry[str(tally["proposal_id"])] = {
+                        validator_id: dict(vote_data)
+                        for validator_id, vote_data in dict(tally.get("votes", {})).items()
+                    }
+                response = dict(tally)
+                response.update({"acknowledged": True, "voter_id": bound_vehicle})
+                return create_message(MessageType.VOTE_TALLY_RESPONSE, response, session_key)
+
+            proposal_id = str(payload.get("proposal_id", "")).strip()
             try:
-                tally = self._consensus_engine().submit_vote(
-                    proposal_id=str(payload.get("proposal_id", "")),
-                    proposal_hash=str(payload.get("proposal_hash", "")),
-                    voter_id=bound_vehicle,
-                    vote=bool(payload.get("vote", False)),
-                    epoch=int(payload.get("epoch", 0)),
-                    proposal_timestamp=str(payload.get("proposal_timestamp", "")),
-                    vote_signature=str(payload.get("vote_signature", "")),
-                    reason=str(payload.get("reason", "")),
+                epoch = payload.get("epoch")
+                tally = self._consensus_engine().tally(
+                    proposal_id,
+                    epoch=None if epoch in (None, "") else int(epoch),
                 )
             except (ConsensusError, TypeError, ValueError) as exc:
-                reason = exc.reason if isinstance(exc, ConsensusError) else "INVALID_VOTE_PAYLOAD"
+                reason = exc.reason if isinstance(exc, ConsensusError) else "INVALID_TALLY_REQUEST"
                 return self._error(reason, session_key)
-
-            # Compatibility mirror: only verified, immutable votes are exposed.
-            with self._lock:
-                self.vote_registry[str(tally["proposal_id"])] = {
-                    validator_id: dict(vote_data)
-                    for validator_id, vote_data in dict(tally.get("votes", {})).items()
-                }
-            response = dict(tally)
-            response.update({"acknowledged": True, "voter_id": bound_vehicle})
-            return create_message(MessageType.VOTE_TALLY_RESPONSE, response, session_key)
-
-        proposal_id = str(payload.get("proposal_id", "")).strip()
-        try:
-            epoch = payload.get("epoch")
-            tally = self._consensus_engine().tally(
-                proposal_id,
-                epoch=None if epoch in (None, "") else int(epoch),
-            )
-        except (ConsensusError, TypeError, ValueError) as exc:
-            reason = exc.reason if isinstance(exc, ConsensusError) else "INVALID_TALLY_REQUEST"
-            return self._error(reason, session_key)
-        return create_message(MessageType.VOTE_TALLY_RESPONSE, tally, session_key)
+            return create_message(MessageType.VOTE_TALLY_RESPONSE, tally, session_key)
 
 
 class SyncClient(_LegacySyncClient):
@@ -266,6 +301,8 @@ class SyncClient(_LegacySyncClient):
             return None
         if voter_id and voter_id != self.vehicle_id:
             raise ValueError("voter_id must match the authenticated vehicle identity")
+        if type(vote) is not bool:
+            raise ValueError("vote must be a Boolean")
         effective_epoch = self.consensus_epoch if epoch is None else int(epoch)
         timestamp = str(proposal_timestamp or _utc_now())
         key = str(validator_key or self.validator_key)
