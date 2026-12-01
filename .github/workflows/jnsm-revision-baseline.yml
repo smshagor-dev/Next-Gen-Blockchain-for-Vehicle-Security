@@ -72,6 +72,14 @@ jobs:
           set -o pipefail
           python -m unittest -v tests.test_jnsm_concurrency 2>&1 | tee jnsm-baseline/concurrency-tests.log
           python experiments/jnsm/concurrent_voting.py --output jnsm-baseline/concurrent-voting.csv --summary jnsm-baseline/concurrent-voting.json
+      - name: Durable state recovery and process crash experiments
+        if: ${{ matrix.snapshot == 'revision' && !cancelled() }}
+        env:
+          SMARTCAR_V2X_SHARED_SECRET: release-validation-only-randomized-by-tests-not-runtime
+        run: |
+          set -o pipefail
+          python -m unittest -v tests.test_jnsm_durable_quorum 2>&1 | tee jnsm-baseline/durable-quorum-tests.log
+          python experiments/jnsm/crash_recovery.py --output jnsm-baseline/crash-recovery.csv --summary jnsm-baseline/crash-recovery.json
       - name: Reproduce manuscript default configuration
         if: ${{ !cancelled() }}
         run: |
