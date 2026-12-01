@@ -25,6 +25,8 @@ import time
 from datetime import datetime, timezone
 from typing import Callable, Dict, List, Optional
 
+from replay_security import BoundedReplayCache, nonce_retention_seconds
+
 from env_config import (
     get_env,
     get_int,
@@ -114,14 +116,24 @@ def _prune_replay_cache(cache: Dict[str, float], now: float) -> None:
         cache.pop(nonce, None)
 
 
-def _claim_nonce(cache: Optional[Dict[str, float]], nonce: str, window_sec: int) -> bool:
+def _claim_nonce(cache: Optional[Dict[str, float]], nonce: str, window_sec: int,
+                 timestamp: Optional[str] = None) -> bool:
     if cache is None:
         return True
+    offset = 0.0
+    if timestamp is not None:
+        parsed = _parse_timestamp(timestamp)
+        if parsed is None:
+            return False
+        offset = (parsed - datetime.now(timezone.utc)).total_seconds()
+    retention = nonce_retention_seconds(window_sec, offset)
     now = time.monotonic()
+    if isinstance(cache, BoundedReplayCache):
+        return cache.claim(nonce, now, retention)
     _prune_replay_cache(cache, now)
     if nonce in cache:
         return False
-    cache[nonce] = now + max(1, int(window_sec))
+    cache[nonce] = now + retention
     return True
 
 
@@ -234,7 +246,7 @@ def verify_message(
             if not _is_fresh_timestamp(timestamp, max_skew_sec):
                 logger.warning("Message rejected: stale/future timestamp")
                 return None
-            if not _claim_nonce(replay_cache, nonce, max_skew_sec):
+            if not _claim_nonce(replay_cache, nonce, max_skew_sec, timestamp):
                 logger.warning("Message rejected: replayed nonce")
                 return None
         return msg
@@ -470,7 +482,8 @@ class SyncServer:
         if not hmac.compare_digest(supplied, expected):
             logger.warning("Handshake authentication failed for %s", vehicle_id)
             return None
-        if not _claim_nonce(self._handshake_replay_cache, nonce, self.replay_window_sec):
+        if not _claim_nonce(self._handshake_replay_cache, nonce, self.replay_window_sec,
+                            str(msg.get("timestamp", ""))):
             logger.warning("Handshake replay rejected for %s", vehicle_id)
             return None
         return vehicle_id
