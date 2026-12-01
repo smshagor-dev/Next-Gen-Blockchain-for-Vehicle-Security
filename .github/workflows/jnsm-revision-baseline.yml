@@ -43,6 +43,13 @@ jobs:
         run: |
           set -o pipefail
           python -m unittest -v tests.test_permissioned_consensus tests.test_identity_security tests.test_sync_protocol_security tests.test_replay_flood_security tests.test_adversarial_validation 2>&1 | tee jnsm-baseline/regression.log
+      - name: Revision security model regression
+        if: ${{ matrix.snapshot == 'revision' && !cancelled() }}
+        env:
+          SMARTCAR_V2X_SHARED_SECRET: release-validation-only-randomized-by-tests-not-runtime
+        run: |
+          set -o pipefail
+          python -m unittest -v tests.test_jnsm_security_model 2>&1 | tee jnsm-baseline/security-model.log
       - name: Reproduce manuscript default configuration
         if: ${{ !cancelled() }}
         run: |

@@ -201,7 +201,7 @@ class SyncServer(_LegacySyncServer):
                     proposal_id=str(payload.get("proposal_id", "")),
                     proposal_hash=str(payload.get("proposal_hash", "")),
                     voter_id=bound_vehicle,
-                    vote=bool(payload.get("vote", False)),
+                    vote=payload.get("vote"),
                     epoch=int(payload.get("epoch", 0)),
                     proposal_timestamp=str(payload.get("proposal_timestamp", "")),
                     vote_signature=str(payload.get("vote_signature", "")),
@@ -266,6 +266,8 @@ class SyncClient(_LegacySyncClient):
             return None
         if voter_id and voter_id != self.vehicle_id:
             raise ValueError("voter_id must match the authenticated vehicle identity")
+        if type(vote) is not bool:
+            raise ValueError("vote must be a Boolean")
         effective_epoch = self.consensus_epoch if epoch is None else int(epoch)
         timestamp = str(proposal_timestamp or _utc_now())
         key = str(validator_key or self.validator_key)

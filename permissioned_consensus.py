@@ -68,6 +68,8 @@ def sign_vote(
     proposal_timestamp: str,
     validator_key: str,
 ) -> str:
+    if type(vote) is not bool:
+        raise ValueError("vote must be a Boolean")
     key = str(validator_key or "")
     if len(key) < 32:
         raise ValueError("validator signing key must contain at least 32 characters")
@@ -222,6 +224,8 @@ class PermissionedConsensusEngine:
         proposal_id, proposal_hash, _ = self._validate_proposal_fields(
             proposal_id, proposal_hash, epoch, proposal_timestamp
         )
+        if type(vote) is not bool:
+            raise ConsensusError("INVALID_VOTE_VALUE")
         validator_key = self.validator_keys.get(voter_id, "")
         if not verify_vote_signature(
             proposal_id,
