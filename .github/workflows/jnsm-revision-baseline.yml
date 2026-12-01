@@ -96,6 +96,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           python adversarial_validation.py --seed 168938023 --iterations 256 --max-duration-sec 20 --output jnsm-baseline/release-config.json
+      - name: Generate and verify publication evidence
+        if: ${{ matrix.snapshot == 'revision' && !cancelled() }}
+        run: |
+          python -m pip install -r experiments/jnsm/requirements-analysis.txt
+          python -m unittest -v tests.test_jnsm_analysis
+          python experiments/jnsm/analyze_evidence.py --input jnsm-baseline --output jnsm-baseline/publication
       - name: Preserve evidence even when a check fails
         if: always()
         uses: actions/upload-artifact@v4
