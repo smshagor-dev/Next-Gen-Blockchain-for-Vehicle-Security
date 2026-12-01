@@ -8,6 +8,7 @@ from typing import Dict, List, Optional
 
 from permissioned_consensus import ConsensusError, PermissionedConsensusEngine, sign_vote
 from replay_security import BoundedReplayCache
+from durable_quorum import DurableQuorumEngine
 from runtime_security_monitor import RuntimeSecurityMonitor, get_runtime_security_monitor
 from sync_protocol_legacy import *
 from sync_protocol_legacy import (
@@ -47,6 +48,7 @@ class SyncServer(_LegacySyncServer):
         vehicle_key_registry: Optional[Dict[str, str]] = None,
         validator_ids: Optional[List[str]] = None,
         runtime_monitor: Optional[RuntimeSecurityMonitor] = None,
+        quorum_state_path: Optional[str] = None,
     ):
         self._runtime_security_monitor = runtime_monitor or get_runtime_security_monitor()
         super().__init__(
@@ -72,6 +74,9 @@ class SyncServer(_LegacySyncServer):
         )
         self._coordination_lock = threading.RLock()
         self._permissioned_consensus = None
+        self.quorum_state_path = quorum_state_path or os.getenv("SMARTCAR_SYNC_QUORUM_STATE_DB")
+        if self.quorum_state_path:
+            self._consensus_engine()
 
     def _record_runtime_security(self, reason: str, subject: str = ""):
         return self._runtime_security_monitor.observe(
@@ -107,16 +112,40 @@ class SyncServer(_LegacySyncServer):
                 return self._permissioned_consensus
             if not self.validator_ids:
                 raise ConsensusError("VALIDATOR_SET_EMPTY")
-            self._permissioned_consensus = PermissionedConsensusEngine(
-                self.authority_registry,
+            factory = PermissionedConsensusEngine
+            args = (self.authority_registry,)
+            extra = {}
+            if self.quorum_state_path:
+                factory = DurableQuorumEngine
+                args = (self.quorum_state_path, self.authority_registry)
+                extra = dict(handshake_window=self.replay_window_sec,
+                             handshake_capacity=self.handshake_replay_cache_max_entries)
+            engine = factory(
+                *args,
                 validator_ids=sorted(self.validator_ids),
                 epoch=self.consensus_epoch,
                 quorum_numerator=self.consensus_quorum_numerator,
                 quorum_denominator=self.consensus_quorum_denominator,
                 proposal_ttl_sec=self.consensus_proposal_ttl_sec,
                 max_proposals=self.consensus_max_proposals,
+                **extra,
             )
-            return self._permissioned_consensus
+            if isinstance(engine, DurableQuorumEngine):
+                with self._lock:
+                    self.vote_registry = engine.vote_snapshot()
+            self._permissioned_consensus = engine
+            return engine
+
+    def _verify_handshake(self, msg):
+        vehicle = super()._verify_handshake(msg)
+        if vehicle and self.quorum_state_path:
+            try:
+                if not self._consensus_engine().claim_handshake(
+                        str(msg.get("nonce", "")), str(msg.get("timestamp", ""))):
+                    return None
+            except ConsensusError:
+                return None
+        return vehicle
 
     def rotate_consensus_epoch(
         self,
