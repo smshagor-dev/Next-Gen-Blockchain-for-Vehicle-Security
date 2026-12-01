@@ -58,6 +58,12 @@ jobs:
           set -o pipefail
           python -m unittest -v tests.test_jnsm_replay_scalability 2>&1 | tee jnsm-baseline/replay-security.log
           python experiments/jnsm/replay_scalability.py --output jnsm-baseline/replay-scalability.csv --summary jnsm-baseline/replay-scalability.json
+      - name: Authorized validator and coalition experiments
+        if: ${{ matrix.snapshot == 'revision' && !cancelled() }}
+        run: |
+          set -o pipefail
+          python -m unittest -v tests.test_jnsm_authorized_validators 2>&1 | tee jnsm-baseline/authorized-validator-tests.log
+          python experiments/jnsm/authorized_validators.py --output jnsm-baseline/authorized-validators.csv --summary jnsm-baseline/authorized-validators.json
       - name: Reproduce manuscript default configuration
         if: ${{ !cancelled() }}
         run: |
