@@ -2,15 +2,70 @@
 
 **Post-quantum-aware blockchain security research platform for connected and autonomous vehicles**
 
-**Current public version:** `v3.0.3`  
+[![Security CI](https://github.com/smshagor-dev/Next-Gen-Blockchain-for-Vehicle-Security/actions/workflows/security-baseline.yml/badge.svg?branch=main)](https://github.com/smshagor-dev/Next-Gen-Blockchain-for-Vehicle-Security/actions/workflows/security-baseline.yml) [![Windows runtime](https://github.com/smshagor-dev/Next-Gen-Blockchain-for-Vehicle-Security/actions/workflows/windows-runtime-smoke.yml/badge.svg?branch=main)](https://github.com/smshagor-dev/Next-Gen-Blockchain-for-Vehicle-Security/actions/workflows/windows-runtime-smoke.yml) [![Research evidence](https://github.com/smshagor-dev/Next-Gen-Blockchain-for-Vehicle-Security/actions/workflows/research-evidence.yml/badge.svg?branch=main)](https://github.com/smshagor-dev/Next-Gen-Blockchain-for-Vehicle-Security/actions/workflows/research-evidence.yml) [![Release v5.0.0](https://img.shields.io/badge/release-v5.0.0-007ec6)](https://github.com/smshagor-dev/Next-Gen-Blockchain-for-Vehicle-Security/releases/tag/v5.00) [![MIT license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
+![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white) ![Go 1.22+](https://img.shields.io/badge/Go-1.22%2B-00ADD8?logo=go&logoColor=white) ![C++17](https://img.shields.io/badge/C%2B%2B-17-00599C?logo=cplusplus&logoColor=white) ![SQLite](https://img.shields.io/badge/SQLite-WAL-003B57?logo=sqlite&logoColor=white) ![liboqs](https://img.shields.io/badge/PQC-liboqs-6f42c1) ![Hardware research](https://img.shields.io/badge/hardware-Arduino%20%7C%20Raspberry%20Pi-00979D)
+
+**Latest published release:** [v5.0.0](https://github.com/smshagor-dev/Next-Gen-Blockchain-for-Vehicle-Security/releases/tag/v5.00) (Git tag `v5.00`, published 25 November 2026)  
+**Main branch:** v5 release lineage plus subsequent JNSM major revision ([PR #234](https://github.com/smshagor-dev/Next-Gen-Blockchain-for-Vehicle-Security/pull/234))  
 **Release channel:** Research hardening  
 **Developer / Project Architect & Lead Developer:** Md Shahanur Islam Shagor
 
+> **Version metadata:** The checked-in `VERSION` currently reads `4.0.0`; this README distinguishes that runtime metadata from the published GitHub release label. The JNSM revision was merged after v5.0.0 and is not retroactively included in the release tag.
+
 OmniGuard V2X is a research and bench-validation framework that combines authenticated vehicle telemetry, blockchain integrity, V2X trust, post-quantum key operations, privacy commitments, decentralized identity, anomaly monitoring, incident response, federated-learning experiments, hardware bridges, and reproducible security validation.
 
-> **Research boundary:** v3.0.3 is not production-certified, vehicle-safety-certified, formally verified, or a substitute for an OEM PKI/HSM deployment. The project does not introduce new cryptographic primitives; its contribution is system integration plus validation transparency.
+> **Research boundary:** OmniGuard V2X is not production-certified, vehicle-safety-certified, formally verified, or a substitute for an OEM PKI/HSM deployment. The project does not introduce new cryptographic primitives; its contribution is system integration plus validation transparency.
 
-## v3.0.3 Highlights
+## v5.0.0 — Research Hardening and Evidence Validation
+
+The [v5.0.0 release](https://github.com/smshagor-dev/Next-Gen-Blockchain-for-Vehicle-Security/releases/tag/v5.00) extends the v4.0.0 unified security runtime with research-oriented ingress, replay, recovery and evaluation controls. The exact release history is available in the [v4.0.0 → v5.00 comparison](https://github.com/smshagor-dev/Next-Gen-Blockchain-for-Vehicle-Security/compare/v4.0.0...v5.00).
+
+- Bounded authenticated TCP ingress, slow-peer handling and capacity recovery experiments.
+- Hardware observation freshness, strict numeric and metadata validation, and serial ingress quotas.
+- Durable nonce and event-inbox research, process-exit fault injection, SQLite contention and recovery controls.
+- Evidence-gated V2X admission and explicit separation of network alerts from physical actuator authority.
+- Provenance-aware V2X/CAN ingestion, incident-grouped splits, leakage controls and paired uncertainty analysis.
+- Negative controls for rollback, incomplete evidence, authorized participant faults and resource exhaustion.
+
+These changes are research and software/bench evidence, not proof of fleet-scale availability, physical safety, or production certification.
+
+## JNSM Major Revision — Post-v5 Main Branch
+
+The ten-phase revision merged in [PR #234](https://github.com/smshagor-dev/Next-Gen-Blockchain-for-Vehicle-Security/pull/234) adds a targeted evaluation of replay-resistant admission and centralized permissioned quorum coordination. It is separate from the published v5 tag.
+
+[![JNSM revision evidence](https://github.com/smshagor-dev/Next-Gen-Blockchain-for-Vehicle-Security/actions/workflows/jnsm-revision-baseline.yml/badge.svg?branch=research%2Fjnsm-major-revision)](https://github.com/smshagor-dev/Next-Gen-Blockchain-for-Vehicle-Security/actions/runs/46600788618)
+
+| Workload | Verified evidence |
+|---|---:|
+| Replay-cache configurations | 480 |
+| Virtual traffic arrivals | 8,404,000 |
+| Replay attempts accepted / submitted | 0 / 420,200 |
+| Authorized coalition configurations | 1,200 |
+| Concurrent voting trials | 1,080 |
+| Local crash-recovery trials | 120 |
+| Authenticated TCP loopback trials | 210 |
+| Regression and analysis tests | 83 / 83 |
+
+The revised implementation extends future-dated nonce retention, serializes vote validation and epoch transitions, and provides optional SQLite WAL-backed quorum recovery and handshake replay persistence. Legitimate rejection at cache saturation, adverse acceptance by authorized coalitions, and quorum availability blocking remain explicit limitations. The TCP experiments use application-level delay and omission, not measured IP packet loss or vehicle radio traffic.
+
+- [Revised manuscript source](docs/research/jnsm-revised-manuscript.md)
+- [Security model](docs/research/jnsm-security-model.md)
+- [Replay methodology](docs/research/jnsm-replay-methodology.md)
+- [Authorized-validator methodology](docs/research/jnsm-authorized-validator-methodology.md)
+- [Concurrency methodology](docs/research/jnsm-concurrency-methodology.md)
+- [Durable recovery methodology](docs/research/jnsm-durable-recovery-methodology.md)
+- [Network methodology](docs/research/jnsm-network-methodology.md)
+- [Statistical methodology](docs/research/jnsm-statistical-methodology.md)
+- [Pinned evaluated source](https://github.com/smshagor-dev/Next-Gen-Blockchain-for-Vehicle-Security/tree/c94ecd35d2df8fc9edd831138004b613e7988734) and [verified evidence run](https://github.com/smshagor-dev/Next-Gen-Blockchain-for-Vehicle-Security/actions/runs/46600788618)
+
+Reproduce the revision analysis on the pinned source with the workflow in `.github/workflows/jnsm-revision-baseline.yml`. The manuscript remains subject to author review and journal editorial decisions.
+
+## v4.0.0 — Unified Security Runtime
+
+The [v4.0.0 release](https://github.com/smshagor-dev/Next-Gen-Blockchain-for-Vehicle-Security/releases/tag/v4.0.0) consolidates the earlier hardening line and introduces source-backed categorical Security Strength, authenticated push-first Go dashboard streaming on loopback port 8788, a bounded HTTP fallback, live transaction visualization, and a multi-page desktop dashboard. It retains the real liboqs native path and historical PQC identity safeguards described below.
+
+## v3.0.3 Highlights (Historical Foundation)
 
 v3.0.3 focuses on durable PQC identity, historical trust, rollback/recovery safety, authenticated local runtime startup, and release integrity.
 
@@ -31,7 +86,7 @@ v3.0.3 focuses on durable PQC identity, historical trust, rollback/recovery safe
 
 See `docs/releases/v3.0.3.md` for the complete release notes and `docs/releases/v3.0.3-checklist.md` for the guarded release process.
 
-## Security Model at a Glance
+## Native Security Model at a Glance (v3.0.3 Foundation)
 
 | Area | v3.0.3 status |
 |---|---|
@@ -245,7 +300,7 @@ This mechanism is not a TPM monotonic counter and is not externally immutable. I
 
 Recovery checks never automatically restore an historical private identity. Operator-controlled recovery remains explicit.
 
-## Validation and CI
+## Validation and CI — Historical v3.0.3 Release Gate
 
 Three workflows form the exact-main pre-tag gate for v3.0.3:
 
@@ -257,7 +312,7 @@ The guarded v3.0.3 tag path refuses to create the tag unless all three workflows
 
 After tagging, `.github/workflows/release-v3.0.3.yml` regenerates validation evidence from the tagged commit and publishes only the verified package.
 
-## Release Evidence
+## Historical v3.0.3 Release Evidence
 
 The v3.0.3 validation/publication pipeline produces:
 
@@ -272,9 +327,9 @@ The v3.0.3 validation/publication pipeline produces:
 
 Never publish `.env`, private keys, recovery/wrapping credentials, raw sensitive logs or unreviewed build directories.
 
-## Reviewer-Driven Corrections
+## Historical v3.0.3 Reviewer-Driven Corrections
 
-Reviewer-facing security claims have been narrowed and documented. Current paper claim status is:
+Reviewer-facing security claims have been narrowed and documented. The historical broader-paper claim status was:
 
 ```text
 corrected_but_requires_new_experiments
@@ -293,7 +348,7 @@ Key corrections include:
 
 Current FL evaluation is a prototype sanity check and is **not statistically sufficient for Byzantine-robustness claims**. Larger peer counts, realistic attacks, multi-seed experiments and confidence intervals remain research work.
 
-The canonical active performance wording is **5.34 ms warm-start prototype pipeline latency** from the documented prototype environment; it is not a production SLA.
+The historical prototype performance wording is **5.34 ms warm-start prototype pipeline latency** from the documented prototype environment; it is not a production SLA.
 
 See:
 
@@ -355,7 +410,7 @@ See:
 
 ## Research Limitations
 
-v3.0.3 does not claim:
+OmniGuard V2X does not claim:
 
 - production automotive deployment readiness;
 - ISO 26262 / ASIL certification;
@@ -365,7 +420,7 @@ v3.0.3 does not claim:
 - production PKI/enrollment governance;
 - validated production custody on a specific TPM2/HSM/PKCS#11 token;
 - hardware monotonic rollback resistance;
-- fleet-scale Byzantine-robust federated learning is not claimed;
+- fleet-scale Byzantine-robust federated learning;
 - a production-grade ZK range-proof system;
 - a fully post-quantum end-to-end architecture.
 
@@ -373,7 +428,9 @@ v3.0.3 does not claim:
 
 - Initial setup: `INITIAL_SETUP.md`
 - Security policy: `SECURITY.md`
-- Release notes: `docs/releases/v3.0.3.md`
+- Latest published release: [v5.0.0](https://github.com/smshagor-dev/Next-Gen-Blockchain-for-Vehicle-Security/releases/tag/v5.00)
+- Previous release: [v4.0.0](https://github.com/smshagor-dev/Next-Gen-Blockchain-for-Vehicle-Security/releases/tag/v4.0.0)
+- Historical release notes: `docs/releases/v3.0.3.md`
 - Release checklist: `docs/releases/v3.0.3-checklist.md`
 - Supply-chain guidance: `docs/security/SUPPLY_CHAIN.md`
 - Historical credential remediation: `docs/security/HISTORY_REMEDIATION.md`
@@ -381,4 +438,4 @@ v3.0.3 does not claim:
 
 ## License
 
-See `LICENSE`.
+Released under the [MIT License](LICENSE).
