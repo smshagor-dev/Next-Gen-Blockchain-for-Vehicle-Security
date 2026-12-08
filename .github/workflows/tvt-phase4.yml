@@ -30,7 +30,15 @@ jobs:
           name: tvt-phase4-scale
           path: phase4-scale/
   wireless:
-    runs-on: ubuntu-22.04
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            mac: ocb
+          - os: ubuntu-24.04
+            mac: adhoc
     timeout-minutes: 35
     env:
       PYTHONPATH: .
@@ -42,28 +50,50 @@ jobs:
       - name: Install ns-3 and compiler dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libns3-dev libgsl-dev libxml2-dev pkg-config g++ python3-dev
-      - name: Compile real OCB wireless trace generator
+          sudo apt-get install -y --no-install-recommends libns3-dev libgsl-dev libxml2-dev pkg-config g++ python3-dev gdb
+      - name: Compile wireless trace generator
         run: |
+          set -o pipefail
           mkdir -p phase4-wireless/traces
           git rev-parse HEAD > phase4-wireless/commit.txt
           pkg-config --list-all | grep ns3 > phase4-wireless/ns3-modules.txt
-          pkg-config --modversion libns3.35-wave > phase4-wireless/ns3-version.txt
+          dpkg-query -W libns3-dev > phase4-wireless/ns3-version.txt
           sha256sum dirna.py experiments/tvt/phase4_compare.py experiments/tvt/phase4_ocb.cc > phase4-wireless/source-sha256.txt
-          g++ -std=c++17 -O2 experiments/tvt/phase4_ocb.cc -o /tmp/phase4-ocb $(pkg-config --cflags --libs libns3.35-wave libns3.35-wifi libns3.35-mobility libns3.35-network libns3.35-core)
+          modules=""
+          for m in wifi mobility internet network core; do
+            name=$(awk -v m="$m" '$1 ~ /ns3/ && $1 ~ ("-" m "$") {print $1;exit}' phase4-wireless/ns3-modules.txt)
+            test -n "$name"
+            modules="$modules $name"
+          done
+          flag=""
+          if [ "${{ matrix.mac }}" = ocb ]; then
+            name=$(awk '$1 ~ /ns3/ && $1 ~ /-wave$/ {print $1;exit}' phase4-wireless/ns3-modules.txt)
+            test -n "$name"
+            modules="$modules $name"
+            flag="-DDIRNA_USE_OCB"
+          fi
+          g++ -std=c++17 -O2 -g $flag experiments/tvt/phase4_ocb.cc -o /tmp/phase4-ocb $(pkg-config --cflags --libs $modules)
+      - name: Smoke test with diagnostic backtrace
+        run: |
+          set -o pipefail
+          if ! /tmp/phase4-ocb --n=4 --seed=101 --stress=0 --prefix=/tmp/smoke 2>&1 | tee phase4-wireless/smoke.log; then
+            gdb --batch -ex run -ex bt --args /tmp/phase4-ocb --n=4 --seed=101 --stress=0 --prefix=/tmp/smoke > phase4-wireless/backtrace.log 2>&1 || true
+            exit 1
+          fi
+          test "$(wc -l < /tmp/smoke-rx.csv)" -gt 1
       - name: Run packet-level 802.11p experiments
         run: |
-          set -e
+          set -eo pipefail
           for n in 48 128 256; do
             for seed in 101 211 307; do
               for stress in 0 1; do
-                /tmp/phase4-ocb --n=$n --seed=$seed --stress=$stress --prefix=phase4-wireless/traces/$n-$seed-$stress
+                /tmp/phase4-ocb --n=$n --seed=$seed --stress=$stress --prefix=phase4-wireless/traces/$n-$seed-$stress 2>&1 | tee -a phase4-wireless/simulation.log
               done
             done
           done
-          python experiments/tvt/phase4_compare.py --wireless phase4-wireless/traces --out phase4-wireless | tee phase4-wireless/run.log
+          python experiments/tvt/phase4_compare.py --wireless phase4-wireless/traces --wireless-source ns3-80211p-${{ matrix.mac }} --out phase4-wireless | tee phase4-wireless/run.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: tvt-phase4-wireless
+          name: tvt-phase4-wireless-${{ matrix.mac }}
           path: phase4-wireless/

@@ -88,7 +88,7 @@ def trial(n,seed,mode,source,tx,rx,policy):
                 peak_entries=peak if policy!='sequence' else '',median_receive_delay_ms=statistics.median(delays),
                 median_policy_us=statistics.median(lat)/1000)
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--out',type=Path,required=True);p.add_argument('--wireless',type=Path)
+    p=argparse.ArgumentParser();p.add_argument('--out',type=Path,required=True);p.add_argument('--wireless',type=Path);p.add_argument('--wireless-source',choices=('ns3-80211p-ocb','ns3-80211p-adhoc'),default='ns3-80211p-ocb')
     args=p.parse_args();args.out.mkdir(parents=True,exist_ok=True)
     rows=[]
     if args.wireless:
@@ -96,7 +96,7 @@ def main():
             n,seed,stress=map(int,path.stem.removesuffix('-tx').split('-'))
             tx=read(path);rx=read(path.with_name(path.name.replace('-tx.csv','-rx.csv')))
             for policy in ('shared','reserved','adaptive','sequence'):
-                rows.append(trial(n,seed,'stress' if stress else 'clean','ns3-80211p',tx,rx,policy))
+                rows.append(trial(n,seed,'stress' if stress else 'clean',args.wireless_source,tx,rx,policy))
             write(args.out/'trials.csv',rows)
         assert len(rows)==72, len(rows)
     else:
