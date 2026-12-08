@@ -33,3 +33,32 @@ jobs:
         with:
           name: tvt-dirna-integration-evidence
           path: tvt-evidence/
+
+  sumo_mobility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PYTHONPATH: .
+      SMARTCAR_V2X_SHARED_SECRET: fixture-only-not-runtime-credential
+      SMARTCAR_SYNC_QUORUM_STATE_DB: ""
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install independent SUMO mobility simulator
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends sumo
+      - name: Execute matched SUMO-derived real TCP experiments
+        run: |
+          set -o pipefail
+          mkdir -p tvt-sumo
+          git rev-parse HEAD > tvt-sumo/commit.txt
+          sha256sum experiments/tvt/sumo_transport.py dirna.py sync_protocol.py sync_protocol_legacy.py > tvt-sumo/source-sha256.txt
+          python experiments/tvt/sumo_transport.py --out tvt-sumo 2>&1 | tee tvt-sumo/run.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tvt-sumo-transport-evidence
+          path: tvt-sumo/
