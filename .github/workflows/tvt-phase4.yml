@@ -48,9 +48,9 @@ jobs:
           mkdir -p phase4-wireless/traces
           git rev-parse HEAD > phase4-wireless/commit.txt
           pkg-config --list-all | grep ns3 > phase4-wireless/ns3-modules.txt
-          pkg-config --modversion ns3-wave > phase4-wireless/ns3-version.txt
+          pkg-config --modversion libns3.35-wave > phase4-wireless/ns3-version.txt
           sha256sum dirna.py experiments/tvt/phase4_compare.py experiments/tvt/phase4_ocb.cc > phase4-wireless/source-sha256.txt
-          g++ -std=c++17 -O2 experiments/tvt/phase4_ocb.cc -o /tmp/phase4-ocb $(pkg-config --cflags --libs ns3-wave ns3-wifi ns3-mobility ns3-network ns3-core)
+          g++ -std=c++17 -O2 experiments/tvt/phase4_ocb.cc -o /tmp/phase4-ocb $(pkg-config --cflags --libs libns3.35-wave libns3.35-wifi libns3.35-mobility libns3.35-network libns3.35-core)
       - name: Run packet-level 802.11p experiments
         run: |
           set -e
