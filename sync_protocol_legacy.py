@@ -202,6 +202,7 @@ def verify_message(
     *,
     replay_cache: Optional[Dict[str, float]] = None,
     max_skew_sec: int = DEFAULT_REPLAY_WINDOW_SEC,
+    identity_nonce_claim: Optional[Callable[[str, str], bool]] = None,
 ) -> Optional[dict]:
     """Parse and verify a protocol message.
 
@@ -243,12 +244,16 @@ def verify_message(
             if not hmac.compare_digest(mac_received, expected_mac):
                 logger.warning("Message MAC verification FAILED")
                 return None
-            if not _is_fresh_timestamp(timestamp, max_skew_sec):
-                logger.warning("Message rejected: stale/future timestamp")
-                return None
-            if not _claim_nonce(replay_cache, nonce, max_skew_sec, timestamp):
-                logger.warning("Message rejected: replayed nonce")
-                return None
+            if identity_nonce_claim is not None:
+                if not identity_nonce_claim(nonce, timestamp):
+                    return None
+            else:
+                if not _is_fresh_timestamp(timestamp, max_skew_sec):
+                    logger.warning("Message rejected: stale/future timestamp")
+                    return None
+                if not _claim_nonce(replay_cache, nonce, max_skew_sec, timestamp):
+                    logger.warning("Message rejected: replayed nonce")
+                    return None
         return msg
     except Exception as exc:
         logger.error("Message parse error: %s", exc)
@@ -411,11 +416,17 @@ class SyncServer:
                     state = self.clients.get(client_id, {})
                     session_key = state.get("session_key", "")
                     replay_cache = state.get("replay_cache") if session_key else None
+                    policy = getattr(self, "_dirna", None)
+                    claim = None
+                    if session_key and policy is not None:
+                        identity = state.get("vehicle_id", "")
+                        claim = lambda nonce, timestamp: policy.claim(identity, nonce, timestamp)
                     msg = verify_message(
                         line,
                         session_key,
                         replay_cache=replay_cache,
                         max_skew_sec=self.replay_window_sec,
+                        identity_nonce_claim=claim,
                     )
                     if not msg:
                         if session_key:

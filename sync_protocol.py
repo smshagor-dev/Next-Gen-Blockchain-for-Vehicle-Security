@@ -49,6 +49,7 @@ class SyncServer(_LegacySyncServer):
         validator_ids: Optional[List[str]] = None,
         runtime_monitor: Optional[RuntimeSecurityMonitor] = None,
         quorum_state_path: Optional[str] = None,
+        dirna_cache=None,
     ):
         self._runtime_security_monitor = runtime_monitor or get_runtime_security_monitor()
         super().__init__(
@@ -59,6 +60,17 @@ class SyncServer(_LegacySyncServer):
             vehicle_key_registry=vehicle_key_registry,
             validator_ids=validator_ids,
         )
+        from dirna import IdentityReplayCache, DurableIdentityReplayCache
+        if dirna_cache is not None:
+            if not isinstance(dirna_cache, (IdentityReplayCache, DurableIdentityReplayCache)):
+                raise TypeError("invalid DIRNA policy")
+            if not self.vehicle_key_registry or dirna_cache.ids != frozenset(self.vehicle_key_registry):
+                raise ValueError("DIRNA requires the complete fixed enrollment registry")
+            if dirna_cache.window != self.replay_window_sec * 1_000_000:
+                raise ValueError("DIRNA window must equal the transport window")
+            if dirna_cache.mode != "exact":
+                raise ValueError("only exact policy is permitted in server integration")
+        self._dirna = dirna_cache
         self.consensus_epoch = max(1, get_int("SMARTCAR_CONSENSUS_EPOCH", 1))
         self.consensus_quorum_numerator = max(1, get_int("SMARTCAR_CONSENSUS_QUORUM_NUMERATOR", 2))
         self.consensus_quorum_denominator = max(1, get_int("SMARTCAR_CONSENSUS_QUORUM_DENOMINATOR", 3))
@@ -186,7 +198,8 @@ class SyncServer(_LegacySyncServer):
                 if isinstance(state.get("replay_cache"), BoundedReplayCache)
             ]
         return {
-            "policy": "OMNIGUARD_BOUNDED_REPLAY_CACHE_V1",
+            "policy": "DIRNA_RESEARCH_V1" if self._dirna is not None else "OMNIGUARD_BOUNDED_REPLAY_CACHE_V1",
+            "shared_identity_cache": self._dirna.metadata() if self._dirna is not None else None,
             "session_cache_max_entries": self.replay_cache_max_entries,
             "handshake_cache": self._handshake_replay_cache.metadata(),
             "active_bounded_session_caches": len(session_caches),

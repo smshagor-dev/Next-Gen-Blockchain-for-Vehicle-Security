@@ -1,0 +1,35 @@
+name: TVT DIRNA integration evidence
+on:
+  push:
+    branches: [research/tvt-dirna-integration]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      PYTHONPATH: .
+      SMARTCAR_V2X_SHARED_SECRET: fixture-only-not-runtime-credential
+      SMARTCAR_SYNC_QUORUM_STATE_DB: ""
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Record pinned source and environment
+        run: |
+          mkdir -p tvt-evidence
+          git rev-parse HEAD > tvt-evidence/commit.txt
+          python --version > tvt-evidence/python.txt
+          sha256sum dirna.py sync_protocol.py sync_protocol_legacy.py tests/test_tvt_dirna_transport.py > tvt-evidence/source-sha256.txt
+      - name: Actual transport and legacy regression
+        run: |
+          set -o pipefail
+          python -m unittest -v tests.test_tvt_dirna_transport tests.test_permissioned_consensus tests.test_identity_security tests.test_sync_protocol_security tests.test_replay_flood_security tests.test_jnsm_network_coordination tests.test_jnsm_durable_quorum 2>&1 | tee tvt-evidence/transport.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tvt-dirna-integration-evidence
+          path: tvt-evidence/
