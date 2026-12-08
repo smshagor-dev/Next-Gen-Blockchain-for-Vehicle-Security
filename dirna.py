@@ -49,10 +49,14 @@ class IdentityReplayCache(Policy):
                 if not self.count[j]:del self.count[j]
             key=i,d
             if key in self.entries:return self._record('duplicate')
-            if self.count[i]>=self.reserve and self.excess>=self.shared:return self._record('capacity')
+            if self.count[i]>=self.reserve:
+                reason=self._shared_denial(i)
+                if reason:return self._record(reason)
             if self.count[i]>=self.reserve:self.excess+=1
             self.count[i]+=1; e=self.expiry(a,t); self.entries[key]=e; heapq.heappush(self.heap,(e,key))
             return self._record('accepted')
+    def _shared_denial(self,i):
+        return 'capacity' if self.excess>=self.shared else None
     def _record(self,s):self.stats[s]+=1;return s
     def metadata(self):
         with self.lock:return dict(policy='DIRNA_RESEARCH_V1',capacity=self.capacity,reserve=self.reserve,entries=len(self.entries),shared_used=self.excess,counts=dict(self.stats),durable=False)
@@ -108,3 +112,30 @@ class DurableIdentityReplayCache(Policy):
         with self.lock:return dict(policy='DIRNA_RESEARCH_V1',capacity=self.capacity,reserve=self.reserve,entries=self.db.execute('SELECT COUNT(*) FROM nonce').fetchone()[0],counts=dict(self.stats),durable=True)
     def close(self):
         with self.lock:self.db.close()
+
+class AdaptiveIdentityReplayCache(IdentityReplayCache):
+    """Pressure-dependent shared admission; fixed reserved slots and exact expiry.
+
+    No eviction, no reservation reassignment. The additional ceiling only
+    applies to prospective shared claims, never previously admitted entries.
+    Volatile experimental policy, not the durable SQLite implementation.
+    """
+    def __init__(self,*args,burst_factor=3,**kwargs):
+        super().__init__(*args,**kwargs)
+        if self.mode!='exact' or type(burst_factor) is not int or not 0<=burst_factor<=16:
+            raise ValueError('adaptive mode/burst factor')
+        self.burst_factor=burst_factor
+    def _shared_denial(self,i):
+        denial=super()._shared_denial(i)
+        if denial:return denial
+        n=len(self.ids)
+        fair=(self.shared+n-1)//n
+        headroom=self.shared-self.excess
+        limit=fair+(self.burst_factor*headroom)//n
+        if max(0,self.count[i]-self.reserve)>=limit:return 'pressure'
+        return None
+    def metadata(self):
+        with self.lock:
+            result=super().metadata()
+            result.update(policy='DIRNA_ADAPTIVE_RESEARCH_V1',burst_factor=self.burst_factor)
+            return result

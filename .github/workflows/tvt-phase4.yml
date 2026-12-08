@@ -1,0 +1,68 @@
+name: TVT Phase 4 adaptive admission and wireless traces
+on:
+  push:
+    branches: [research/tvt-dirna-integration]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  scalability:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PYTHONPATH: .
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run invariant checks and scaling campaign
+        run: |
+          set -o pipefail
+          mkdir -p phase4-scale
+          git rev-parse HEAD > phase4-scale/commit.txt
+          sha256sum dirna.py tests/test_tvt_adaptive.py experiments/tvt/phase4_compare.py > phase4-scale/source-sha256.txt
+          python -m unittest -v tests.test_tvt_adaptive 2>&1 | tee phase4-scale/test.log
+          python experiments/tvt/phase4_compare.py --out phase4-scale 2>&1 | tee phase4-scale/run.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tvt-phase4-scale
+          path: phase4-scale/
+  wireless:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      PYTHONPATH: .
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install ns-3 and compiler dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libns3-dev libgsl-dev libxml2-dev pkg-config g++
+      - name: Compile real OCB wireless trace generator
+        run: |
+          mkdir -p phase4-wireless/traces
+          git rev-parse HEAD > phase4-wireless/commit.txt
+          pkg-config --modversion ns3-wave > phase4-wireless/ns3-version.txt
+          sha256sum dirna.py experiments/tvt/phase4_compare.py experiments/tvt/phase4_ocb.cc > phase4-wireless/source-sha256.txt
+          g++ -std=c++17 -O2 experiments/tvt/phase4_ocb.cc -o /tmp/phase4-ocb $(pkg-config --cflags --libs ns3-wave ns3-wifi ns3-mobility ns3-network ns3-core)
+      - name: Run packet-level 802.11p experiments
+        run: |
+          set -e
+          for n in 48 128 256; do
+            for seed in 101 211 307; do
+              for stress in 0 1; do
+                /tmp/phase4-ocb --n=$n --seed=$seed --stress=$stress --prefix=phase4-wireless/traces/$n-$seed-$stress
+              done
+            done
+          done
+          python experiments/tvt/phase4_compare.py --wireless phase4-wireless/traces --out phase4-wireless | tee phase4-wireless/run.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tvt-phase4-wireless
+          path: phase4-wireless/
